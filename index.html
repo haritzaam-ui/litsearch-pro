@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LitSearch Pro — Academic Literature Engine</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #060a14; color: #e2e8f0; font-family: 'Source Serif 4', Georgia, serif; }
+    input, select {
+      background: #0f172a; border: 1px solid #1e293b; border-radius: 8px;
+      padding: 10px 14px; color: #e2e8f0; font-size: 14px; outline: none;
+      width: 100%; transition: border-color 0.2s; font-family: inherit;
+    }
+    input:focus, select:focus { border-color: #34d399; }
+    select {
+      cursor: pointer; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 12px center;
+    }
+    label { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8;
+      font-family: 'DM Mono', monospace; }
+    .card { background: #0d1117; border: 1px solid #1e293b; border-radius: 16px; padding: 24px; }
+    details > summary { list-style: none; cursor: pointer; }
+    details > summary::-webkit-details-marker { display: none; }
+    @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:0.5; transform:scale(1.25); } }
+    @keyframes slideUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes shimmer { 0% { background-position:-200% 0; } 100% { background-position:200% 0; } }
+    ::-webkit-scrollbar { width:6px; height:6px; }
+    ::-webkit-scrollbar-track { background:transparent; }
+    ::-webkit-scrollbar-thumb { background:#1e293b; border-radius:3px; }
+    ::-webkit-scrollbar-thumb:hover { background:#334155; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th { padding:11px 13px; text-align:left; font-family:'DM Mono',monospace; font-size:10px;
+      font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#34d399;
+      border-bottom:2px solid #1e293b; white-space:nowrap; position:sticky; top:0;
+      background:#0a0f1a; z-index:1; }
+    td { padding:9px 13px; border-bottom:1px solid #1e293b22; color:#cbd5e1; vertical-align:top; }
+    tr:hover td { background:#111827; }
+    .ambient-1 { position:fixed; top:-30%; right:-20%; width:800px; height:800px;
+      border-radius:50%; background:radial-gradient(circle,#34d39908 0%,transparent 70%); pointer-events:none; }
+    .ambient-2 { position:fixed; bottom:-40%; left:-10%; width:600px; height:600px;
+      border-radius:50%; background:radial-gradient(circle,#0ea5e908 0%,transparent 70%); pointer-events:none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    /* ══════════════════════════════════════════
+       CONSTANTS
+    ══════════════════════════════════════════ */
+    const DB = {
+      PUBMED:   'PubMed',
+      PLOS:     'PLOS ONE',
+      SEMANTIC: 'Semantic Scholar',
+      CROSSREF: 'CrossRef',
+      SCIDIR:   'ScienceDirect',
+    };
+    const DB_INFO = {
+      [DB.PUBMED]:   { color:'#38bdf8', bg:'#38bdf815', border:'#38bdf830', url:'pubmed.ncbi.nlm.nih.gov',          desc:'NCBI E-utilities · free, no key needed' },
+      [DB.PLOS]:     { color:'#34d399', bg:'#34d39915', border:'#34d39930', url:'api.plos.org',                     desc:'PLOS journals · free, no key needed' },
+      [DB.SEMANTIC]: { color:'#a78bfa', bg:'#a78bfa15', border:'#a78bfa30', url:'api.semanticscholar.org',          desc:'Semantic Scholar · Google Scholar-like · free' },
+      [DB.CROSSREF]: { color:'#f59e0b', bg:'#f59e0b15', border:'#f59e0b30', url:'api.crossref.org',                 desc:'CrossRef · broad multidisciplinary · free' },
+      [DB.SCIDIR]:   { color:'#f47237', bg:'#f4723715', border:'#f4723730', url:'dev.elsevier.com',                 desc:'ScienceDirect · Elsevier · free API key required' },
+    };
+    const STUDY_TYPES = ["Any","Cross-sectional","Cohort","Case-control","RCT","Systematic Review","Meta-analysis","Qualitative","Mixed Methods","Quasi-experimental"];
+    const LANGUAGES   = ["English","Indonesian","Any"];
+    const PUBTYPE_MAP = {
+      "Cross-sectional":   "cross-sectional study[pt]",
+      "Cohort":            "cohort studies[pt]",
+      "Case-control":      "case-control studies[pt]",
+      "RCT":               "randomized controlled trial[pt]",
+      "Systematic Review": "systematic review[pt]",
+      "Meta-analysis":     "meta-analysis[pt]",
+      "Qualitative":       "qualitative research[tiab]",
+      "Mixed Methods":     "mixed methods[tiab]",
+      "Quasi-experimental":"quasi-experimental[tiab]",
+    };
+    const LANG_MAP    = { "English":"english[lang]", "Indonesian":"indonesian[lang]" };
+    const LOAD_MSGS   = ["Querying databases…","Fetching summaries…","Parsing abstracts…","Building matrix…"];
+    const PUBMED_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
+
+    /* ══════════════════════════════════════════
+       API — PUBMED
+    ══════════════════════════════════════════ */
+    async function searchPubMed({ topic, studyType, yearFrom, yearTo, language, n, addCrit }) {
+      let q = `${topic}[Title/Abstract]`;
+      if (yearFrom && yearTo)                         q += ` AND ${yearFrom}:${yearTo}[pdat]`;
+      if (studyType !== "Any" && PUBTYPE_MAP[studyType]) q += ` AND ${PUBTYPE_MAP[studyType]}`;
+      if (language !== "Any" && LANG_MAP[language])      q += ` AND ${LANG_MAP[language]}`;
+      if (addCrit?.trim())                            q += ` AND ${addCrit.trim()}`;
+
+      const ids = await fetch(`${PUBMED_BASE}/esearch.fcgi?db=pubmed&term=${encodeURIComponent(q)}&retmax=${n}&retmode=json`)
+        .then(r => r.json()).then(d => d.esearchresult?.idlist || []);
+      if (!ids.length) return [];
+
+      const [sumData, xmlText] = await Promise.all([
+        fetch(`${PUBMED_BASE}/esummary.fcgi?db=pubmed&id=${ids.join(",")}&retmode=json`).then(r => r.json()),
+        fetch(`${PUBMED_BASE}/efetch.fcgi?db=pubmed&id=${ids.join(",")}&rettype=abstract&retmode=xml`).then(r => r.text()),
+      ]);
+      const xmlDoc = new DOMParser().parseFromString(xmlText, "application/xml");
+      const abMap = {};
+      xmlDoc.querySelectorAll("PubmedArticle").forEach(art => {
+        const pmid = art.querySelector("PMID")?.textContent;
+        if (!pmid) return;
+        let findings = "", limitations = "", full = "";
+        art.querySelectorAll("AbstractText").forEach(el => {
+          const lbl = (el.getAttribute("Label") || "").toUpperCase();
+          const txt = el.textContent.trim();
+          full += txt + " ";
+          if (/RESULT|FINDING|OUTCOME/.test(lbl))  findings    = findings    || txt;
+          if (/CONCLUSION|SUMMARY/.test(lbl))      findings    = findings    || txt;
+          if (/LIMITATION/.test(lbl))              limitations = limitations || txt;
+        });
+        if (!findings && full.trim()) {
+          const s = full.trim().split(/(?<=[.!?])\s+/).filter(x => x.length > 30);
+          findings = s.slice(-2).join(" ");
+        }
+        const sm = full.match(/\b(?:n\s*=\s*|sample(?:\s+size)?\s+of\s*|total\s+of\s*|enrolled\s*)(\d[\d,]*)\b/i);
+        const pubTypes = Array.from(art.querySelectorAll("PublicationType"))
+          .map(e => e.textContent)
+          .filter(t => !["Journal Article","English Abstract","Research Support, Non-U.S. Gov't"].includes(t));
+        abMap[pmid] = { findings, limitations, sample: sm ? `n = ${sm[1].replace(/,/g,"")}` : "See abstract", pubTypes };
+      });
+      return ids.map(id => {
+        const doc = sumData.result?.[id]; if (!doc) return null;
+        const ab = abMap[id] || {};
+        const authors = doc.authors || [];
+        const author  = authors.length ? (authors.length > 1 ? `${authors[0].name} et al.` : authors[0].name) : "Unknown";
+        const doi     = doc.articleids?.find(a => a.idtype === "doi")?.value || "";
+        return {
+          uid: `pubmed-${id}`, db: DB.PUBMED,
+          author, year: (doc.pubdate || doc.epubdate || "").substring(0, 4) || "—",
+          title: (doc.title || "").replace(/\.$/, ""),
+          design: ab.pubTypes?.[0] || "Journal Article",
+          sample: ab.sample || "See abstract",
+          findings: ab.findings || "See abstract",
+          limitations: ab.limitations || "Not reported",
+          journal: doc.source || "", doi,
+          url: `https://pubmed.ncbi.nlm.nih.gov/${id}/`,
+          pmid: id, status: "unscreened", exclusionReason: "",
+        };
+      }).filter(Boolean);
+    }
+
+    /* ══════════════════════════════════════════
+       API — PLOS ONE
+    ══════════════════════════════════════════ */
+    async function searchPLOS({ topic, yearFrom, yearTo, n }) {
+      let q = `everything:"${topic}"`;
+      if (yearFrom) q += ` AND publication_date:[${yearFrom}-01-01T00:00:00Z TO ${yearTo || new Date().getFullYear()}-12-31T23:59:59Z]`;
+      const data = await fetch(
+        `https://api.plos.org/search?q=${encodeURIComponent(q)}&fl=id,title_display,author_display,publication_date,abstract,journal,article_type&wt=json&rows=${n}`
+      ).then(r => r.json());
+      return (data.response?.docs || []).map(d => {
+        const authors = d.author_display || [];
+        const doi     = d.id || "";
+        const title   = (Array.isArray(d.title_display) ? d.title_display[0] : d.title_display || "").replace(/<[^>]*>/g, "");
+        const abs     = (Array.isArray(d.abstract) ? d.abstract[0] : d.abstract || "").replace(/<[^>]*>/g, "");
+        return {
+          uid: `plos-${doi}`, db: DB.PLOS,
+          author: authors.length ? (authors.length > 1 ? `${authors[0]} et al.` : authors[0]) : "Unknown",
+          year: (d.publication_date || "").substring(0, 4) || "—",
+          title, design: d.article_type || "Research Article",
+          sample: "See abstract",
+          findings: abs ? abs.substring(0, 300) + (abs.length > 300 ? "…" : "") : "See abstract",
+          limitations: "Not reported",
+          journal: d.journal || "PLOS ONE", doi,
+          url: doi ? `https://doi.org/${doi}` : "",
+          pmid: null, status: "unscreened", exclusionReason: "",
+        };
+      });
+    }
+
+    /* ══════════════════════════════════════════
+       API — SEMANTIC SCHOLAR
+    ══════════════════════════════════════════ */
+    async function searchSemantic({ topic, studyType, yearFrom, yearTo, n }) {
+      const q     = studyType !== "Any" ? `${topic} ${studyType}` : topic;
+      const years = yearFrom ? `&year=${yearFrom}-${yearTo || new Date().getFullYear()}` : "";
+      const data  = await fetch(
+        `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(q)}&limit=${n}&fields=title,authors,year,abstract,externalIds,journal,openAccessPdf,url${years}`
+      ).then(r => r.json());
+      return (data.data || []).map(p => {
+        const doi     = p.externalIds?.DOI || "";
+        const pmid    = p.externalIds?.PubMed || null;
+        const abs     = p.abstract || "";
+        const sents   = abs.split(/(?<=[.!?])\s+/).filter(s => s.length > 30);
+        const findings = sents.slice(-2).join(" ") || "See abstract";
+        return {
+          uid: `semantic-${p.paperId}`, db: DB.SEMANTIC,
+          author: (p.authors||[]).length ? ((p.authors.length > 1) ? `${p.authors[0].name} et al.` : p.authors[0].name) : "Unknown",
+          year: String(p.year || "—"),
+          title: p.title || "Untitled", design: "Academic Paper",
+          sample: "See abstract",
+          findings: findings.substring(0, 300) + (findings.length > 300 ? "…" : ""),
+          limitations: "Not reported",
+          journal: p.journal?.name || "Unknown Journal", doi,
+          url: p.openAccessPdf?.url || (doi ? `https://doi.org/${doi}` : p.url || ""),
+          pmid, status: "unscreened", exclusionReason: "",
+        };
+      });
+    }
+
+    /* ══════════════════════════════════════════
+       API — CROSSREF
+    ══════════════════════════════════════════ */
+    async function searchCrossRef({ topic, yearFrom, yearTo, n }) {
+      let filter = yearFrom ? `&filter=from-pub-date:${yearFrom}` : "";
+      if (yearTo) filter += (filter ? "," : "&filter=") + `until-pub-date:${yearTo}`;
+      const data = await fetch(
+        `https://api.crossref.org/works?query=${encodeURIComponent(topic)}&rows=${n}${filter}&select=DOI,title,author,created,abstract,container-title,publisher,URL`
+      ).then(r => r.json());
+      return (data.message?.items || []).map((item, i) => {
+        const auths  = item.author || [];
+        const first  = auths[0];
+        const fstr   = first ? ((first.family || first.name || "Unknown") + (first.given ? `, ${first.given[0]}.` : "")) : "Unknown";
+        const doi    = item.DOI || "";
+        const title  = (Array.isArray(item.title) ? item.title[0] : item.title) || "Untitled";
+        const jrnl   = (Array.isArray(item["container-title"]) ? item["container-title"][0] : item["container-title"]) || item.publisher || "";
+        const abs    = (item.abstract || "").replace(/<[^>]*>/g, "");
+        return {
+          uid: `crossref-${doi || i}`, db: DB.CROSSREF,
+          author: auths.length > 1 ? `${fstr} et al.` : fstr,
+          year: String(item.created?.["date-parts"]?.[0]?.[0] || "—"),
+          title, design: "Academic Paper",
+          sample: "See full text",
+          findings: abs ? abs.substring(0, 300) + (abs.length > 300 ? "…" : "") : "See full text",
+          limitations: "Not reported",
+          journal: jrnl, doi,
+          url: doi ? `https://doi.org/${doi}` : (item.URL || ""),
+          pmid: null, status: "unscreened", exclusionReason: "",
+        };
+      });
+    }
+
+    /* ══════════════════════════════════════════
+       API — SCIENCEDIRECT
+    ══════════════════════════════════════════ */
+    async function searchSciDir({ topic, yearFrom, yearTo, n, apiKey }) {
+      if (!apiKey) return [];
+      const dateRange = yearFrom ? `&date=${yearFrom}-${yearTo || new Date().getFullYear()}` : "";
+      const data = await fetch(
+        `https://api.elsevier.com/content/search/sciencedirect?query=${encodeURIComponent(topic)}&count=${n}${dateRange}&field=doi,title,authors,publicationName,coverDate,description`,
+        { headers: { "X-ELS-APIKey": apiKey, "Accept": "application/json" } }
+      ).then(r => r.json());
+      return (data["search-results"]?.entry || []).map((e, i) => {
+        const auths   = e["authors"]?.author || [];
+        const first   = auths[0];
+        const fstr    = first ? (first["preferred-name"]?.["surname"] || first["$"] || "Unknown") : "Unknown";
+        const doi     = e["prism:doi"] || "";
+        const abs     = (e["dc:description"] || "").replace(/<[^>]*>/g, "");
+        return {
+          uid: `scidir-${doi || i}`, db: DB.SCIDIR,
+          author: auths.length > 1 ? `${fstr} et al.` : fstr,
+          year: (e["coverDate"] || "").substring(0, 4) || "—",
+          title: e["dc:title"] || "Untitled", design: "Academic Paper",
+          sample: "See full text",
+          findings: abs ? abs.substring(0, 300) + (abs.length > 300 ? "…" : "") : "See full text",
+          limitations: "Not reported",
+          journal: e["prism:publicationName"] || "ScienceDirect", doi,
+          url: doi ? `https://doi.org/${doi}` : (e["link"]?.find(l => l["@ref"] === "scidir")?.["@href"] || ""),
+          pmid: null, status: "unscreened", exclusionReason: "",
+        };
+      });
+    }
+
+    /* ══════════════════════════════════════════
+       SEARCH ORCHESTRATOR
+    ══════════════════════════════════════════ */
+    async function runSearch({ topic, studyType, yearFrom, yearTo, language, maxResults, addCrit, databases, elsKey }) {
+      const n = Math.max(5, Math.ceil(parseInt(maxResults) / databases.length));
+      const opts = { topic, studyType, yearFrom, yearTo, language, n, addCrit };
+      const calls = databases.map(db => {
+        if (db === DB.PUBMED)   return searchPubMed(opts).catch(() => []);
+        if (db === DB.PLOS)     return searchPLOS(opts).catch(() => []);
+        if (db === DB.SEMANTIC) return searchSemantic(opts).catch(() => []);
+        if (db === DB.CROSSREF) return searchCrossRef(opts).catch(() => []);
+        if (db === DB.SCIDIR)   return searchSciDir({ ...opts, apiKey: elsKey }).catch(() => []);
+        return Promise.resolve([]);
+      });
+      const batches  = await Promise.all(calls);
+      const bySource = {};
+      databases.forEach((db, i) => bySource[db] = batches[i]);
+      // Deduplicate by DOI across databases
+      const seen = new Set();
+      const merged = batches.flat().filter(a => {
+        const key = a.doi || a.uid;
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
+      return { merged, bySource };
+    }
+
+    /* ══════════════════════════════════════════
+       PRISMA PERSISTENCE
+    ══════════════════════════════════════════ */
+    const emptyPrisma = () => ({ projects: [], activeId: null });
+    const loadPrisma  = () => { try { return JSON.parse(localStorage.getItem("lsp-prisma") || "null") || emptyPrisma(); } catch { return emptyPrisma(); } };
+    const savePrisma  = s  => { try { localStorage.setItem("lsp-prisma", JSON.stringify(s)); } catch {} };
+    const genId       = ()  => Math.random().toString(36).substring(2, 10);
+
+    function prismaStats(project) {
+      if (!project) return null;
+      const all = (project.searches || []).flatMap(s => s.articles || []);
+      const dois = new Set(all.map(a => a.doi).filter(Boolean));
+      const exc  = all.filter(a => a.status === "excluded");
+      const reasons = {};
+      exc.forEach(a => { const r = a.exclusionReason || "Not specified"; reasons[r] = (reasons[r] || 0) + 1; });
+      return {
+        identified:       all.length,
+        duplicatesRemoved: Math.max(0, all.length - (dois.size || all.length)),
+        afterDuplicates:  dois.size || all.length,
+        screened:         all.filter(a => a.status !== "unscreened").length,
+        excluded:         exc.length,
+        included:         all.filter(a => a.status === "included").length,
+        reasons,
+      };
+    }
+
+    /* ══════════════════════════════════════════
+       BRAINSTORM HELPERS
+    ══════════════════════════════════════════ */
+    function buildBoolean(pico, db) {
+      const wrap = (term, syns) => {
+        const terms = [term, ...syns].map(t => t.trim()).filter(Boolean).map(t => `"${t}"`);
+        if (!terms.length) return null;
+        const inner = terms.join(" OR ");
+        return db === DB.PUBMED ? `(${inner}[tiab])` : `(${inner})`;
+      };
+      const parts = [
+        pico.P && wrap(pico.P, pico.Ps || []),
+        pico.I && wrap(pico.I, pico.Is || []),
+        pico.C && wrap(pico.C, pico.Cs || []),
+        pico.O && wrap(pico.O, pico.Os || []),
+      ].filter(Boolean);
+      if (db === DB.PUBMED && pico.S && pico.S !== "Any" && PUBTYPE_MAP[pico.S]) parts.push(PUBTYPE_MAP[pico.S]);
+      return parts.join(" AND ");
+    }
+
+    /* ══════════════════════════════════════════
+       UTILITY
+    ══════════════════════════════════════════ */
+    const copy = text => navigator.clipboard.writeText(text).catch(() => {});
+    function toCSV(articles) {
+      if (!articles?.length) return "";
+      const esc = v => `"${String(v || "").replace(/"/g, '""')}"`;
+      const hdr = ["No","Database","Author(s)","Year","Title","Design","Sample","Key Findings","Limitations","Journal","DOI","URL","PMID","Status"];
+      return [hdr.join(","), ...articles.map((r, i) =>
+        [i+1,r.db,esc(r.author),r.year,esc(r.title),esc(r.design),esc(r.sample),esc(r.findings),esc(r.limitations),esc(r.journal),r.doi,r.url,r.pmid||"",r.status].join(",")
+      )].join("\n");
+    }
+    function prismaReport(proj, stats) {
+      if (!proj || !stats) return "";
+      const searches = proj.searches || [];
+      return `PRISMA SEARCH DOCUMENTATION
+Project: ${proj.name}
+Date: ${new Date().toLocaleDateString()}
+Generated: ${new Date().toISOString()}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+IDENTIFICATION
+  Records identified:       ${stats.identified}
+  Duplicates removed:       ${stats.duplicatesRemoved}
+  Records after dedup:      ${stats.afterDuplicates}
+
+SCREENING
+  Records screened:         ${stats.screened}
+  Records excluded:         ${stats.excluded}
+${Object.entries(stats.reasons).map(([r,n]) => `    - ${r}: ${n}`).join("\n")}
+
+ELIGIBILITY / INCLUDED
+  Studies in synthesis:     ${stats.included}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SEARCH HISTORY (${searches.length} searches)
+${searches.map((s,i) => `
+[${i+1}] ${s.timestamp?.substring(0,16)} — "${s.query}"
+  Databases: ${(s.filters?.databases||[]).join(", ")}
+  Filters: ${s.filters?.studyType||"Any"} | ${s.filters?.yearFrom}–${s.filters?.yearTo} | ${s.filters?.language||"Any"}
+  Results: ${s.totalFound} records
+  Included: ${(s.articles||[]).filter(a=>a.status==="included").length}  Excluded: ${(s.articles||[]).filter(a=>a.status==="excluded").length}  Unscreened: ${(s.articles||[]).filter(a=>a.status==="unscreened").length}`).join("\n")}`;
+    }
+
+    /* ══════════════════════════════════════════
+       SHARED STYLE TOKENS
+    ══════════════════════════════════════════ */
+    const btnSm = { border:"none", borderRadius:5, padding:"5px 9px", cursor:"pointer",
+      fontSize:11, fontFamily:"'DM Mono',monospace", transition:"all 0.15s", whiteSpace:"nowrap" };
+
+    /* ══════════════════════════════════════════
+       COMPONENTS
+    ══════════════════════════════════════════ */
+    function Orb({ on }) {
+      return <div style={{ width:12, height:12, borderRadius:"50%", flexShrink:0,
+        background: on ? "#34d399" : "#475569",
+        boxShadow: on ? "0 0 14px #34d39966" : "none",
+        animation: on ? "pulse 1.8s ease-in-out infinite" : "none",
+        transition:"all 0.5s" }} />;
+    }
+
+    function Field({ label, hint, children }) {
+      return (
+        <div style={{ display:"flex", flexDirection:"column" }}>
+          <label>{label}{hint && <span style={{ fontWeight:400, letterSpacing:0, textTransform:"none", color:"#475569", marginLeft:6 }}>{hint}</span>}</label>
+          {children}
+        </div>
+      );
+    }
+
+    function DBBadge({ db }) {
+      const c = DB_INFO[db] || { color:"#94a3b8", bg:"#1e293b", border:"#334155" };
+      return <span style={{ background:c.bg, color:c.color, border:`1px solid ${c.border}`,
+        padding:"2px 8px", borderRadius:4, fontSize:10, fontFamily:"'DM Mono',monospace",
+        fontWeight:600, whiteSpace:"nowrap" }}>{db}</span>;
+    }
+
+    function StatusBadge({ status }) {
+      const m = { unscreened:{bg:"#1e293b",c:"#64748b",t:"Unscreened"}, included:{bg:"#34d39915",c:"#34d399",t:"Included"}, excluded:{bg:"#f4373715",c:"#f87171",t:"Excluded"} };
+      const s = m[status] || m.unscreened;
+      return <span style={{ background:s.bg, color:s.c, padding:"2px 8px", borderRadius:4, fontSize:10, fontFamily:"'DM Mono',monospace", fontWeight:600 }}>{s.t}</span>;
+    }
+
+    function ArticleRow({ art, idx, onStatus }) {
+      const [xReason, setXReason] = useState(art.exclusionReason || "");
+      const [xForm,   setXForm]   = useState(false);
+      const [cited,   setCited]   = useState(false);
+
+      function cite() {
+        copy(`${art.author} (${art.year}). ${art.title}. ${art.journal}.${art.doi ? ` https://doi.org/${art.doi}` : art.url ? ` ${art.url}` : ""}`);
+        setCited(true); setTimeout(() => setCited(false), 1500);
+      }
+      function doInclude() { onStatus(art.uid, "included", ""); setXForm(false); }
+      function doExclude() {
+        if (xForm) { onStatus(art.uid, "excluded", xReason || "Not specified"); setXForm(false); }
+        else setXForm(true);
+      }
+      return (
+        <>
+          <tr style={{ background: art.status === "included" ? "#34d3990a" : art.status === "excluded" ? "#f437370a" : "transparent" }}>
+            <td><span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>{idx+1}</span></td>
+            <td><DBBadge db={art.db} /></td>
+            <td style={{ fontWeight:600, minWidth:120 }}>{art.author || "—"}</td>
+            <td style={{ fontFamily:"'DM Mono',monospace", fontSize:12, whiteSpace:"nowrap" }}>{art.year || "—"}</td>
+            <td style={{ minWidth:200, maxWidth:280, lineHeight:1.5 }}>
+              {art.url
+                ? <a href={art.url} target="_blank" rel="noreferrer"
+                     style={{ color:"#e2e8f0", textDecoration:"underline", textDecorationColor:"#334155", textUnderlineOffset:3 }}
+                     onMouseEnter={e => e.target.style.color="#34d399"}
+                     onMouseLeave={e => e.target.style.color="#e2e8f0"}>
+                    {art.title || "—"}
+                  </a>
+                : (art.title || "—")}
+              {art.doi && (
+                <div style={{ marginTop:3 }}>
+                  <a href={`https://doi.org/${art.doi}`} target="_blank" rel="noreferrer"
+                     style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569", textDecoration:"none" }}>
+                    doi:{art.doi.substring(0,35)}{art.doi.length>35?"…":""}
+                  </a>
+                </div>
+              )}
+            </td>
+            <td><span style={{ background:"#1e293b", padding:"3px 8px", borderRadius:4, fontSize:10, fontFamily:"'DM Mono',monospace", color:"#94a3b8" }}>{art.design||"—"}</span></td>
+            <td style={{ fontFamily:"'DM Mono',monospace", fontSize:11 }}>{art.sample||"—"}</td>
+            <td style={{ minWidth:180, maxWidth:300, lineHeight:1.6, fontSize:12 }}>{art.findings||"—"}</td>
+            <td style={{ minWidth:110, maxWidth:200, color:"#f59e0b", fontSize:11, lineHeight:1.5 }}>{art.limitations||"—"}</td>
+            <td><StatusBadge status={art.status} /></td>
+            <td>
+              <div style={{ display:"flex", gap:4 }}>
+                <button onClick={doInclude}
+                  style={{ ...btnSm, background: art.status==="included" ? "#059669" : "#1e293b", color: art.status==="included" ? "#fff" : "#94a3b8" }}>✓</button>
+                <button onClick={doExclude}
+                  style={{ ...btnSm, background: art.status==="excluded" ? "#dc2626" : "#1e293b", color: art.status==="excluded" ? "#fff" : "#94a3b8" }}>✗</button>
+                <button onClick={cite}
+                  style={{ ...btnSm, background: cited ? "#34d399" : "#1e293b", color: cited ? "#0a0f1a" : "#94a3b8" }}>{cited ? "✓" : "Cite"}</button>
+              </div>
+            </td>
+          </tr>
+          {xForm && (
+            <tr><td colSpan={11} style={{ background:"#1a0f0f", padding:"8px 14px" }}>
+              <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+                <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#f87171", whiteSpace:"nowrap" }}>Reason:</span>
+                <input value={xReason} onChange={e => setXReason(e.target.value)}
+                  placeholder="e.g. Wrong population, Out of scope…"
+                  style={{ flex:1, background:"#0f172a", border:"1px solid #374151", borderRadius:6, padding:"6px 10px", color:"#e2e8f0", fontSize:13, width:"auto" }}
+                />
+                <button onClick={doExclude}  style={{ ...btnSm, background:"#dc2626", color:"#fff" }}>Confirm</button>
+                <button onClick={() => setXForm(false)} style={{ ...btnSm, background:"#1e293b", color:"#94a3b8" }}>Cancel</button>
+              </div>
+            </td></tr>
+          )}
+        </>
+      );
+    }
+
+    function ArticlesTable({ articles, onStatus }) {
+      if (!articles?.length) return null;
+      return (
+        <div style={{ overflowX:"auto", borderRadius:12, border:"1px solid #1e293b", background:"#0a0f1a" }}>
+          <table>
+            <thead><tr>
+              {["#","DB","Author(s)","Year","Title / DOI","Design","Sample","Key Findings","Limitations","Status","Actions"].map((h,i) => <th key={i}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {articles.map((a, i) => <ArticleRow key={a.uid} art={a} idx={i} onStatus={onStatus} />)}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    /* ── PRISMA FLOW DIAGRAM ── */
+    function FlowBox({ title, color, items }) {
+      return (
+        <div style={{ background:"#0d1117", border:`2px solid ${color}33`, borderRadius:12, padding:"14px 18px", minWidth:240 }}>
+          <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, fontWeight:700, color, letterSpacing:"0.08em", textTransform:"uppercase", marginBottom:10 }}>{title}</div>
+          {items.map(({ label, val }, i) => (
+            <div key={i} style={{ display:"flex", justifyContent:"space-between", gap:12, marginBottom:4 }}>
+              <span style={{ fontSize:12, color:"#94a3b8" }}>{label}</span>
+              <span style={{ fontFamily:"'DM Mono',monospace", fontSize:12, fontWeight:600, color:"#e2e8f0" }}>{val ?? "—"}</span>
+            </div>
+          ))}
+        </div>
+      );
+    }
+    function Arrow() {
+      return <div style={{ width:2, height:20, background:"#1e293b", margin:"0 auto" }} />;
+    }
+    function PRISMADiagram({ stats }) {
+      if (!stats) return <div style={{ color:"#475569", fontSize:13, textAlign:"center", padding:"32px 0" }}>No searches tracked yet.</div>;
+      return (
+        <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:0 }}>
+          <FlowBox title="Identification" color="#38bdf8" items={[
+            { label:"Records identified",  val:stats.identified },
+            { label:"Duplicates removed",  val:stats.duplicatesRemoved },
+            { label:"After duplicates",    val:stats.afterDuplicates },
+          ]} />
+          <Arrow />
+          <FlowBox title="Screening" color="#a78bfa" items={[
+            { label:"Records screened",  val:stats.screened },
+            { label:"Records excluded",  val:stats.excluded },
+          ]} />
+          <Arrow />
+          <FlowBox title="Eligibility" color="#f59e0b" items={[
+            { label:"Full-text assessed", val:stats.included },
+            ...Object.entries(stats.reasons).map(([r,n]) => ({ label:`Excl: ${r}`, val:n })),
+            ...(Object.keys(stats.reasons).length === 0 ? [{ label:"Exclusion reasons", val:"None yet" }] : []),
+          ]} />
+          <Arrow />
+          <div style={{ background:"#34d39910", border:"2px solid #34d39950", borderRadius:12, padding:"14px 20px", textAlign:"center", minWidth:240 }}>
+            <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, fontWeight:700, color:"#34d399", letterSpacing:"0.08em", textTransform:"uppercase", marginBottom:6 }}>Included</div>
+            <div style={{ fontSize:32, fontWeight:700, color:"#34d399", fontFamily:"'DM Mono',monospace" }}>{stats.included}</div>
+            <div style={{ fontSize:12, color:"#64748b" }}>studies in synthesis</div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ── BRAINSTORM PANEL ── */
+    function BrainstormPanel({ onApply }) {
+      const initPico = { P:"", Ps:"", I:"", Is:"", C:"", Cs:"", O:"", Os:"", S:"Any" };
+      const [pico,      setPico]      = useState(initPico);
+      const [aiKey,     setAiKey]     = useState(() => localStorage.getItem("lsp-claude-key") || "");
+      const [showKey,   setShowKey]   = useState(false);
+      const [aiResult,  setAiResult]  = useState("");
+      const [aiLoading, setAiLoading] = useState(false);
+      const [copiedDB,  setCopiedDB]  = useState(null);
+
+      const parseSyns = str => str.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+      function picoExp() { return { P:pico.P, Ps:parseSyns(pico.Ps), I:pico.I, Is:parseSyns(pico.Is), C:pico.C, Cs:parseSyns(pico.Cs), O:pico.O, Os:parseSyns(pico.Os), S:pico.S }; }
+      const generated = [DB.PUBMED, DB.PLOS, DB.SEMANTIC, DB.CROSSREF].map(db => ({ db, q: buildBoolean(picoExp(), db) })).filter(x => x.q);
+
+      async function runAI() {
+        if (!aiKey || !pico.P) return;
+        localStorage.setItem("lsp-claude-key", aiKey);
+        setAiLoading(true); setAiResult("");
+        try {
+          const prompt = `You are a systematic review methodology expert. A researcher is planning a systematic review.
+
+PICO Framework:
+- Population/Problem: ${pico.P || "Not specified"}  ${pico.Ps ? `(synonyms: ${pico.Ps})` : ""}
+- Intervention/Exposure: ${pico.I || "Not specified"}  ${pico.Is ? `(synonyms: ${pico.Is})` : ""}
+- Comparison: ${pico.C || "Not specified"}
+- Outcome: ${pico.O || "Not specified"}
+- Study Type: ${pico.S}
+
+Please provide:
+1. **3 refined PubMed search strings** with MeSH terms and Boolean operators
+2. **Key synonyms & MeSH terms** to expand coverage
+3. **Inclusion/exclusion criteria** suggestions
+4. **Recommended databases** and search strategy rationale
+5. **Brief methodology note** for the Methods section
+
+Be concise, practical, and use proper academic formatting.`;
+          const res  = await fetch("https://api.anthropic.com/v1/messages", {
+            method:"POST",
+            headers:{ "Content-Type":"application/json", "x-api-key":aiKey, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true" },
+            body: JSON.stringify({ model:"claude-sonnet-4-20250514", max_tokens:1400, messages:[{ role:"user", content:prompt }] }),
+          });
+          const data = await res.json();
+          if (data.error) throw new Error(data.error.message);
+          setAiResult(data.content?.[0]?.text || "No response.");
+        } catch (err) { setAiResult(`Error: ${err.message}`); }
+        setAiLoading(false);
+      }
+
+      const picoRows = [
+        { k:"P", sk:"Ps", label:"P — Population / Problem",   ph:"e.g. outpatients, dental patients" },
+        { k:"I", sk:"Is", label:"I — Intervention / Exposure", ph:"e.g. patient satisfaction, SERVQUAL" },
+        { k:"C", sk:"Cs", label:"C — Comparison / Control",    ph:"e.g. standard care (optional)" },
+        { k:"O", sk:"Os", label:"O — Outcome",                 ph:"e.g. service quality, satisfaction score" },
+      ];
+      return (
+        <div>
+          <h3 style={{ fontSize:16, fontWeight:600, color:"#e2e8f0", marginBottom:6 }}>PICO Framework Builder</h3>
+          <p style={{ fontSize:13, color:"#64748b", marginBottom:20, lineHeight:1.6 }}>
+            Fill PICO elements to auto-generate boolean search strings for all databases. Add comma-separated synonyms to improve recall.
+          </p>
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:16 }}>
+            {picoRows.map(({ k, sk, label, ph }) => (
+              <div key={k} className="card" style={{ padding:16 }}>
+                <Field label={label}>
+                  <input value={pico[k]} onChange={e => setPico(p => ({ ...p, [k]:e.target.value }))} placeholder={ph} />
+                </Field>
+                <div style={{ marginTop:10 }}>
+                  <Field label="Synonyms" hint="(comma-separated)">
+                    <input value={pico[sk]} onChange={e => setPico(p => ({ ...p, [sk]:e.target.value }))}
+                      placeholder='e.g. "healthcare quality", "service level"'
+                      style={{ fontFamily:"'DM Mono',monospace", fontSize:13 }} />
+                  </Field>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ marginBottom:20, maxWidth:280 }}>
+            <Field label="Study Type Filter">
+              <select value={pico.S} onChange={e => setPico(p => ({ ...p, S:e.target.value }))}>
+                {STUDY_TYPES.map(o => <option key={o}>{o}</option>)}
+              </select>
+            </Field>
+          </div>
+
+          {generated.length > 0 && (
+            <div style={{ marginBottom:24 }}>
+              <div style={{ fontFamily:"'DM Mono',monospace", fontSize:11, fontWeight:700, color:"#94a3b8", letterSpacing:"0.07em", textTransform:"uppercase", marginBottom:12 }}>
+                Generated Boolean Strings
+              </div>
+              <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                {generated.map(({ db, q }) => (
+                  <div key={db} style={{ background:"#0d1117", border:"1px solid #1e293b", borderRadius:10, padding:"12px 16px" }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+                      <DBBadge db={db} />
+                      <div style={{ display:"flex", gap:6 }}>
+                        <button onClick={() => { copy(q); setCopiedDB(db); setTimeout(() => setCopiedDB(null), 1500); }}
+                          style={{ ...btnSm, background: copiedDB===db ? "#34d399" : "#1e293b", color: copiedDB===db ? "#0a0f1a" : "#94a3b8" }}>
+                          {copiedDB===db ? "Copied!" : "Copy"}
+                        </button>
+                        <button onClick={() => onApply(q)}
+                          style={{ ...btnSm, background:"#059669", color:"#fff" }}>Apply →</button>
+                      </div>
+                    </div>
+                    <code style={{ fontSize:12, color:"#a5f3fc", lineHeight:1.6, fontFamily:"'DM Mono',monospace", wordBreak:"break-all", display:"block" }}>{q}</code>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="card">
+            <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:10 }}>
+              <span style={{ fontSize:15, fontWeight:600, color:"#e2e8f0" }}>AI-Enhanced Suggestions</span>
+              <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#a78bfa", background:"#a78bfa15", border:"1px solid #a78bfa30", padding:"2px 8px", borderRadius:4 }}>Optional</span>
+            </div>
+            <p style={{ fontSize:12, color:"#64748b", marginBottom:14, lineHeight:1.6 }}>
+              Paste your Claude API key to get AI-generated MeSH terms, refined search strategies, inclusion criteria, and methodology recommendations.
+            </p>
+            <Field label="Claude API Key" hint="stored locally in your browser only">
+              <div style={{ display:"flex", gap:8 }}>
+                <input type={showKey ? "text" : "password"} value={aiKey}
+                  onChange={e => setAiKey(e.target.value)} placeholder="sk-ant-…"
+                  style={{ fontFamily:"'DM Mono',monospace", flex:1 }} />
+                <button onClick={() => setShowKey(s => !s)}
+                  style={{ ...btnSm, background:"#1e293b", color:"#94a3b8", padding:"8px 12px" }}>
+                  {showKey ? "Hide" : "Show"}
+                </button>
+              </div>
+            </Field>
+            <button onClick={runAI} disabled={!aiKey || !pico.P || aiLoading}
+              style={{ marginTop:14, width:"100%", padding:"12px 20px", border:"none", borderRadius:8,
+                background: !aiKey||!pico.P ? "#1e293b" : "linear-gradient(135deg,#7c3aed,#4f46e5)",
+                color: !aiKey||!pico.P ? "#475569" : "#fff",
+                fontSize:14, fontWeight:600, fontFamily:"'DM Mono',monospace",
+                cursor: !aiKey||!pico.P||aiLoading ? "not-allowed" : "pointer" }}>
+              {aiLoading ? "Generating AI recommendations…" : "Generate AI Recommendations"}
+            </button>
+            {aiResult && (
+              <div style={{ marginTop:16, background:"#060a14", border:"1px solid #1e293b", borderRadius:10, padding:18,
+                color:"#cbd5e1", fontSize:13, lineHeight:1.8, whiteSpace:"pre-wrap",
+                fontFamily:"'Source Serif 4',Georgia,serif", maxHeight:520, overflowY:"auto" }}>
+                {aiResult}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* ══════════════════════════════════════════
+       MAIN APP
+    ══════════════════════════════════════════ */
+    function App() {
+      const [tab,        setTab]        = useState("search");
+      const [projName,   setProjName]   = useState("My Systematic Review");
+      const [topic,      setTopic]      = useState("");
+      const [studyType,  setStudyType]  = useState("Any");
+      const [yearFrom,   setYearFrom]   = useState("2019");
+      const [yearTo,     setYearTo]     = useState("2025");
+      const [language,   setLanguage]   = useState("English");
+      const [maxResults, setMaxResults] = useState("10");
+      const [addCrit,    setAddCrit]    = useState("");
+      const [dbs,        setDbs]        = useState([DB.PUBMED, DB.PLOS, DB.SEMANTIC]);
+      const [elsKey,     setElsKey]     = useState(() => localStorage.getItem("lsp-els-key") || "");
+      const [showEls,    setShowEls]    = useState(false);
+
+      const [status,     setStatus]     = useState("idle");
+      const [articles,   setArticles]   = useState([]);
+      const [bySource,   setBySource]   = useState({});
+      const [errMsg,     setErrMsg]     = useState("");
+      const [loadMsg,    setLoadMsg]    = useState(LOAD_MSGS[0]);
+      const [csvDone,    setCsvDone]    = useState(false);
+      const [rptDone,    setRptDone]    = useState(false);
+
+      const [prisma,     setPrisma]     = useState(loadPrisma);
+      const ivRef = useRef(null);
+
+      /* Derived */
+      const activeProj = prisma.projects.find(p => p.id === prisma.activeId) || null;
+      const stats      = prismaStats(activeProj);
+
+      /* Loading ticker */
+      useEffect(() => {
+        if (status === "searching") {
+          let i = 0;
+          ivRef.current = setInterval(() => { i = (i+1) % LOAD_MSGS.length; setLoadMsg(LOAD_MSGS[i]); }, 2400);
+        } else clearInterval(ivRef.current);
+        return () => clearInterval(ivRef.current);
+      }, [status]);
+
+      /* Ensure / get active PRISMA project */
+      function getOrCreateProject(name) {
+        let state = prisma;
+        if (!state.activeId || !state.projects.find(p => p.id === state.activeId)) {
+          const np = { id: genId(), name, created: new Date().toISOString().substring(0,10), searches: [] };
+          state = { projects: [...state.projects, np], activeId: np.id };
+          setPrisma(state); savePrisma(state);
+        }
+        return state.activeId;
+      }
+
+      /* Update article status across PRISMA + local state */
+      function handleStatus(uid, newStatus, reason) {
+        setArticles(prev => prev.map(a => a.uid === uid ? { ...a, status:newStatus, exclusionReason:reason } : a));
+        setPrisma(prev => {
+          const next = JSON.parse(JSON.stringify(prev));
+          next.projects.forEach(proj => proj.searches.forEach(s => {
+            s.articles = s.articles.map(a => a.uid === uid ? { ...a, status:newStatus, exclusionReason:reason } : a);
+          }));
+          savePrisma(next); return next;
+        });
+      }
+
+      async function handleSearch() {
+        if (!topic.trim() || !dbs.length) return;
+        setStatus("searching"); setArticles([]); setBySource({}); setErrMsg("");
+        try {
+          const { merged, bySource: bs } = await runSearch({ topic, studyType, yearFrom, yearTo, language, maxResults, addCrit, databases: dbs, elsKey });
+          setArticles(merged); setBySource(bs); setStatus("done");
+          /* Save to PRISMA */
+          const pid = getOrCreateProject(projName);
+          const entry = { id:genId(), timestamp:new Date().toISOString(), query:topic,
+            filters:{ studyType, yearFrom, yearTo, language, databases:dbs },
+            articles: merged, totalFound: merged.length };
+          setPrisma(prev => {
+            const next = JSON.parse(JSON.stringify(prev));
+            const proj = next.projects.find(p => p.id === pid);
+            if (proj) { proj.name = projName; proj.searches.push(entry); }
+            savePrisma(next); return next;
+          });
+        } catch (err) { setErrMsg(`Search failed: ${err.message}`); setStatus("error"); }
+      }
+
+      function toggleDB(db) { setDbs(prev => prev.includes(db) ? prev.filter(d => d !== db) : [...prev, db]); }
+
+      const TABS = [{ k:"search", label:"Search" }, { k:"prisma", label:"PRISMA" }, { k:"brainstorm", label:"Brainstorm" }, { k:"settings", label:"Settings" }];
+
+      return (
+        <div style={{ minHeight:"100vh", position:"relative", overflow:"hidden" }}>
+          <div className="ambient-1" /><div className="ambient-2" />
+          <div style={{ maxWidth:1200, margin:"0 auto", padding:"36px 24px 60px", position:"relative" }}>
+
+            {/* HEADER */}
+            <div style={{ display:"flex", alignItems:"center", gap:14, marginBottom:5 }}>
+              <Orb on={status === "searching"} />
+              <h1 style={{ fontSize:28, fontWeight:700, letterSpacing:"-0.02em",
+                background:"linear-gradient(135deg,#34d399,#0ea5e9)",
+                WebkitBackgroundClip:"text", WebkitTextFillColor:"transparent" }}>LitSearch Pro</h1>
+              <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569", letterSpacing:"0.1em", textTransform:"uppercase", marginTop:4 }}>Academic Literature Engine</span>
+            </div>
+            <p style={{ color:"#64748b", fontSize:13, marginBottom:26, marginLeft:26, fontStyle:"italic" }}>
+              Multi-database · PRISMA tracking · AI brainstorm · Free &amp; open
+            </p>
+
+            {/* TABS */}
+            <div style={{ display:"flex", gap:3, marginBottom:24, background:"#0d1117", padding:4, borderRadius:12, border:"1px solid #1e293b", width:"fit-content" }}>
+              {TABS.map(t => (
+                <button key={t.k} onClick={() => setTab(t.k)}
+                  style={{ padding:"8px 18px", borderRadius:8, border:"none",
+                    background: tab===t.k ? "linear-gradient(135deg,#059669,#0d9488)" : "transparent",
+                    color: tab===t.k ? "#fff" : "#64748b",
+                    fontFamily:"'DM Mono',monospace", fontSize:12, fontWeight:600,
+                    cursor:"pointer", transition:"all 0.2s" }}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* ── SEARCH TAB ── */}
+            {tab === "search" && (
+              <div>
+                <div style={{ marginBottom:14, maxWidth:420 }}>
+                  <Field label="Project Name">
+                    <input value={projName} onChange={e => setProjName(e.target.value)} placeholder="My Systematic Review" />
+                  </Field>
+                </div>
+
+                <div className="card" style={{ marginBottom:22, animation:"slideUp 0.4s ease-out" }}>
+                  <div style={{ marginBottom:16 }}>
+                    <Field label="Research Topic">
+                      <input value={topic} onChange={e => setTopic(e.target.value)}
+                        placeholder='e.g. "patient satisfaction outpatient pharmacy SERVQUAL"'
+                        onKeyDown={e => e.key === "Enter" && topic.trim() && dbs.length && handleSearch()}
+                        style={{ fontFamily:"'Source Serif 4',Georgia,serif" }} />
+                    </Field>
+                  </div>
+
+                  {/* Database toggles */}
+                  <div style={{ marginBottom:16 }}>
+                    <label>Databases</label>
+                    <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
+                      {Object.values(DB).map(db => {
+                        const c = DB_INFO[db]; const on = dbs.includes(db);
+                        return (
+                          <button key={db} onClick={() => toggleDB(db)}
+                            style={{ display:"flex", alignItems:"center", gap:7, padding:"7px 13px", borderRadius:8,
+                              background: on ? c.bg : "#0f172a",
+                              border: `1px solid ${on ? c.border : "#1e293b"}`,
+                              color: on ? c.color : "#475569",
+                              cursor:"pointer", fontFamily:"'DM Mono',monospace", fontSize:12, fontWeight:600, transition:"all 0.2s" }}>
+                            <span style={{ width:7, height:7, borderRadius:"50%", background: on ? c.color : "#475569", flexShrink:0 }} />
+                            {db}
+                            {db === DB.SCIDIR && <span style={{ fontSize:9, opacity:0.6 }}>(key)</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Filters grid */}
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(148px,1fr))", gap:14, marginBottom:16 }}>
+                    <Field label="Study Design">
+                      <select value={studyType} onChange={e => setStudyType(e.target.value)}>
+                        {STUDY_TYPES.map(o => <option key={o}>{o}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Year From"><input value={yearFrom} onChange={e => setYearFrom(e.target.value)} placeholder="2019" style={{ fontFamily:"'DM Mono',monospace" }} /></Field>
+                    <Field label="Year To"><input value={yearTo} onChange={e => setYearTo(e.target.value)} placeholder="2025" style={{ fontFamily:"'DM Mono',monospace" }} /></Field>
+                    <Field label="Language">
+                      <select value={language} onChange={e => setLanguage(e.target.value)}>
+                        {LANGUAGES.map(o => <option key={o}>{o}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Max Results"><input value={maxResults} onChange={e => setMaxResults(e.target.value)} placeholder="10" style={{ fontFamily:"'DM Mono',monospace" }} /></Field>
+                  </div>
+
+                  <div style={{ marginBottom:20 }}>
+                    <Field label="Additional Criteria">
+                      <input value={addCrit} onChange={e => setAddCrit(e.target.value)}
+                        placeholder='e.g. "Likert scale, hospital pharmacy"'
+                        style={{ fontFamily:"'Source Serif 4',Georgia,serif" }} />
+                    </Field>
+                  </div>
+
+                  <button onClick={handleSearch} disabled={status==="searching" || !topic.trim() || !dbs.length}
+                    style={{ width:"100%", padding:"14px 24px", border:"none", borderRadius:10,
+                      background: status==="searching" ? "linear-gradient(90deg,#1e293b,#334155,#1e293b)" : (!topic.trim()||!dbs.length) ? "#1e293b" : "linear-gradient(135deg,#059669,#0d9488)",
+                      backgroundSize: status==="searching" ? "200% 100%" : "100%",
+                      animation: status==="searching" ? "shimmer 2s linear infinite" : "none",
+                      color: !topic.trim()||!dbs.length ? "#475569" : "#fff",
+                      fontSize:15, fontWeight:600, fontFamily:"'DM Mono',monospace", letterSpacing:"0.05em",
+                      cursor: status==="searching"||!topic.trim()||!dbs.length ? "not-allowed" : "pointer" }}>
+                    {status === "searching" ? loadMsg : `Search ${dbs.length} Database${dbs.length !== 1 ? "s" : ""}`}
+                  </button>
+                </div>
+
+                {status === "done" && (
+                  <div style={{ animation:"slideUp 0.4s ease-out" }}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, flexWrap:"wrap", gap:8 }}>
+                      <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap" }}>
+                        <h2 style={{ fontSize:17, fontWeight:600, color:"#e2e8f0" }}>Results</h2>
+                        <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#34d399", background:"#34d39915", padding:"3px 10px", borderRadius:20 }}>
+                          {articles.length} total
+                        </span>
+                        {Object.entries(bySource).filter(([,v]) => v?.length > 0).map(([db, arts]) => (
+                          <span key={db} style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:DB_INFO[db]?.color, background:DB_INFO[db]?.bg, border:`1px solid ${DB_INFO[db]?.border}`, padding:"2px 8px", borderRadius:4 }}>
+                            {db}: {arts.length}
+                          </span>
+                        ))}
+                      </div>
+                      <div style={{ display:"flex", gap:8 }}>
+                        <button onClick={() => { copy(toCSV(articles)); setCsvDone(true); setTimeout(() => setCsvDone(false), 2000); }}
+                          style={{ ...btnSm, background: csvDone ? "#34d399" : "#1e293b", color: csvDone ? "#0a0f1a" : "#94a3b8", padding:"8px 14px", border:"1px solid #334155" }}>
+                          {csvDone ? "Copied!" : "Copy CSV"}
+                        </button>
+                        <button onClick={() => setTab("prisma")}
+                          style={{ ...btnSm, background:"#1e293b", color:"#94a3b8", padding:"8px 14px", border:"1px solid #334155" }}>
+                          PRISMA →
+                        </button>
+                      </div>
+                    </div>
+                    {articles.length > 0
+                      ? <ArticlesTable articles={articles} onStatus={handleStatus} />
+                      : <div style={{ background:"#0a0f1a", border:"1px solid #1e293b", borderRadius:12, padding:32, textAlign:"center", color:"#475569", fontSize:14 }}>No results found. Try broadening your query.</div>
+                    }
+                  </div>
+                )}
+                {status === "error" && (
+                  <div style={{ background:"#1a0f0f", border:"1px solid #7f1d1d", borderRadius:12, padding:20, color:"#f87171", fontSize:13, fontFamily:"'DM Mono',monospace" }}>{errMsg}</div>
+                )}
+              </div>
+            )}
+
+            {/* ── PRISMA TAB ── */}
+            {tab === "prisma" && (
+              <div style={{ animation:"slideUp 0.4s ease-out" }}>
+                <div style={{ display:"grid", gridTemplateColumns:"260px 1fr", gap:24, alignItems:"start" }}>
+                  {/* Flow */}
+                  <div>
+                    <h3 style={{ fontSize:15, fontWeight:600, color:"#e2e8f0", marginBottom:14 }}>PRISMA Flow</h3>
+                    <PRISMADiagram stats={stats} />
+                    {stats && (
+                      <button onClick={() => { copy(prismaReport(activeProj, stats)); setRptDone(true); setTimeout(() => setRptDone(false), 2000); }}
+                        style={{ marginTop:14, width:"100%", ...btnSm, background: rptDone ? "#34d399" : "#1e293b", color: rptDone ? "#0a0f1a" : "#94a3b8", padding:"10px 14px", border:"1px solid #334155", fontSize:12 }}>
+                        {rptDone ? "Copied!" : "Copy PRISMA Report"}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Search history */}
+                  <div>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+                      <h3 style={{ fontSize:15, fontWeight:600, color:"#e2e8f0" }}>{activeProj?.name || "No project"} — History</h3>
+                      <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>{activeProj?.searches?.length || 0} searches</span>
+                    </div>
+                    {!activeProj?.searches?.length
+                      ? <div style={{ background:"#0d1117", border:"1px solid #1e293b", borderRadius:12, padding:32, textAlign:"center", color:"#475569", fontSize:13 }}>No searches yet. Run a search to start tracking.</div>
+                      : (
+                        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                          {[...(activeProj.searches)].reverse().map(s => {
+                            const inc = s.articles.filter(a => a.status === "included").length;
+                            const exc = s.articles.filter(a => a.status === "excluded").length;
+                            return (
+                              <div key={s.id} className="card" style={{ padding:"14px 18px" }}>
+                                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
+                                  <div>
+                                    <div style={{ fontWeight:600, color:"#e2e8f0", marginBottom:4, fontSize:14 }}>"{s.query}"</div>
+                                    <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569" }}>
+                                      {s.timestamp?.substring(0,16)} · {s.filters?.databases?.join(", ")}
+                                    </div>
+                                  </div>
+                                  <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#34d399", background:"#34d39915", padding:"3px 10px", borderRadius:20, flexShrink:0 }}>{s.totalFound}</span>
+                                </div>
+                                <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
+                                  {[
+                                    { n:inc, c:"#34d399", bg:"#34d39915", t:"✓ included" },
+                                    { n:exc, c:"#f87171", bg:"#f4373715", t:"✗ excluded" },
+                                    { n:s.articles.length-inc-exc, c:"#64748b", bg:"#1e293b", t:"? unscreened" },
+                                  ].map(({ n, c, bg, t }) => (
+                                    <span key={t} style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:c, background:bg, padding:"2px 8px", borderRadius:4 }}>{n} {t}</span>
+                                  ))}
+                                  {s.filters?.studyType && s.filters.studyType !== "Any" && (
+                                    <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#94a3b8", background:"#1e293b", padding:"2px 8px", borderRadius:4 }}>{s.filters.studyType}</span>
+                                  )}
+                                </div>
+                                <details>
+                                  <summary style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>
+                                    ▸ View {s.articles.length} articles
+                                  </summary>
+                                  <div style={{ marginTop:10, overflowX:"auto" }}>
+                                    <ArticlesTable
+                                      articles={s.articles.map(a => articles.find(la => la.uid === a.uid) || a)}
+                                      onStatus={handleStatus}
+                                    />
+                                  </div>
+                                </details>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── BRAINSTORM TAB ── */}
+            {tab === "brainstorm" && (
+              <div style={{ animation:"slideUp 0.4s ease-out" }}>
+                <BrainstormPanel onApply={q => { setTopic(q); setTab("search"); }} />
+              </div>
+            )}
+
+            {/* ── SETTINGS TAB ── */}
+            {tab === "settings" && (
+              <div style={{ animation:"slideUp 0.4s ease-out", maxWidth:580 }}>
+                <h3 style={{ fontSize:16, fontWeight:600, color:"#e2e8f0", marginBottom:20 }}>Settings</h3>
+
+                <div className="card" style={{ marginBottom:16 }}>
+                  <div style={{ fontFamily:"'DM Mono',monospace", fontSize:11, fontWeight:700, color:"#94a3b8", letterSpacing:"0.07em", textTransform:"uppercase", marginBottom:12 }}>ScienceDirect (Elsevier)</div>
+                  <p style={{ fontSize:12, color:"#64748b", marginBottom:14, lineHeight:1.6 }}>
+                    Get a free API key at <span style={{ color:"#38bdf8", fontFamily:"'DM Mono',monospace" }}>dev.elsevier.com</span> to enable ScienceDirect search.
+                  </p>
+                  <Field label="Elsevier API Key">
+                    <div style={{ display:"flex", gap:8 }}>
+                      <input type={showEls ? "text" : "password"} value={elsKey}
+                        onChange={e => { setElsKey(e.target.value); localStorage.setItem("lsp-els-key", e.target.value); }}
+                        placeholder="Enter Elsevier API key…"
+                        style={{ fontFamily:"'DM Mono',monospace", flex:1 }} />
+                      <button onClick={() => setShowEls(s => !s)}
+                        style={{ ...btnSm, background:"#1e293b", color:"#94a3b8", padding:"8px 12px" }}>
+                        {showEls ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </Field>
+                </div>
+
+                <div className="card" style={{ marginBottom:16 }}>
+                  <div style={{ fontFamily:"'DM Mono',monospace", fontSize:11, fontWeight:700, color:"#94a3b8", letterSpacing:"0.07em", textTransform:"uppercase", marginBottom:12 }}>Database Sources</div>
+                  {Object.values(DB).map(db => {
+                    const c = DB_INFO[db];
+                    return (
+                      <div key={db} style={{ display:"flex", alignItems:"center", gap:12, padding:"10px 0", borderBottom:"1px solid #1e293b22" }}>
+                        <DBBadge db={db} />
+                        <div>
+                          <div style={{ fontSize:12, color:"#94a3b8" }}>{c.desc}</div>
+                          <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569" }}>{c.url}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="card">
+                  <div style={{ fontFamily:"'DM Mono',monospace", fontSize:11, fontWeight:700, color:"#94a3b8", letterSpacing:"0.07em", textTransform:"uppercase", marginBottom:10 }}>PRISMA Data</div>
+                  <p style={{ fontSize:12, color:"#64748b", marginBottom:14 }}>
+                    {prisma.projects.length} project(s) · {prisma.projects.reduce((n,p) => n + p.searches.length, 0)} total searches stored locally.
+                  </p>
+                  <button onClick={() => {
+                    if (window.confirm("Clear all PRISMA data? This cannot be undone.")) {
+                      const s = emptyPrisma(); setPrisma(s); savePrisma(s);
+                    }
+                  }} style={{ ...btnSm, background:"#7f1d1d", color:"#fca5a5", border:"1px solid #991b1b", padding:"8px 14px" }}>
+                    Clear All PRISMA Data
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* FOOTER */}
+            <div style={{ marginTop:48, paddingTop:20, borderTop:"1px solid #1e293b22", display:"flex", justifyContent:"space-between", flexWrap:"wrap", gap:8 }}>
+              <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#334155" }}>
+                LitSearch Pro · PubMed · PLOS ONE · Semantic Scholar · CrossRef · ScienceDirect
+              </span>
+              <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#334155" }}>
+                {(activeProj?.searches?.length || 0) > 0 ? `${activeProj.searches.length} search${activeProj.searches.length!==1?"es":""} — ${projName}` : ""}
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>

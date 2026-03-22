@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "LitSearch Dev Server",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "3000", "--directory", "C:\\Users\\Asus ROG G531GU\\Litrev Engine"],
+      "port": 3000
+    }
+  ]
+}
