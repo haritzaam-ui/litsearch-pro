@@ -738,11 +738,14 @@ Be concise, practical, and use proper academic formatting.`;
       const [rptDone,    setRptDone]    = useState(false);
 
       const [prisma,     setPrisma]     = useState(loadPrisma);
+      const [viewProjId, setViewProjId] = useState(null); // PRISMA tab: which project is being viewed
       const ivRef = useRef(null);
 
       /* Derived */
-      const activeProj = prisma.projects.find(p => p.id === prisma.activeId) || null;
-      const stats      = prismaStats(activeProj);
+      const activeProj  = prisma.projects.find(p => p.id === prisma.activeId) || null;
+      const viewedProjId = viewProjId || prisma.activeId;
+      const viewedProj  = prisma.projects.find(p => p.id === viewedProjId) || prisma.projects[0] || null;
+      const stats       = prismaStats(viewedProj);
 
       /* Loading ticker */
       useEffect(() => {
@@ -949,73 +952,169 @@ Be concise, practical, and use proper academic formatting.`;
             {/* ── PRISMA TAB ── */}
             {tab === "prisma" && (
               <div style={{ animation:"slideUp 0.4s ease-out" }}>
-                <div style={{ display:"grid", gridTemplateColumns:"260px 1fr", gap:24, alignItems:"start" }}>
-                  {/* Flow */}
-                  <div>
-                    <h3 style={{ fontSize:15, fontWeight:600, color:"#e2e8f0", marginBottom:14 }}>PRISMA Flow</h3>
-                    <PRISMADiagram stats={stats} />
-                    {stats && (
-                      <button onClick={() => { copy(prismaReport(activeProj, stats)); setRptDone(true); setTimeout(() => setRptDone(false), 2000); }}
-                        style={{ marginTop:14, width:"100%", ...btnSm, background: rptDone ? "#34d399" : "#1e293b", color: rptDone ? "#0a0f1a" : "#94a3b8", padding:"10px 14px", border:"1px solid #334155", fontSize:12 }}>
-                        {rptDone ? "Copied!" : "Copy PRISMA Report"}
-                      </button>
-                    )}
-                  </div>
 
-                  {/* Search history */}
-                  <div>
-                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
-                      <h3 style={{ fontSize:15, fontWeight:600, color:"#e2e8f0" }}>{activeProj?.name || "No project"} — History</h3>
-                      <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>{activeProj?.searches?.length || 0} searches</span>
-                    </div>
-                    {!activeProj?.searches?.length
-                      ? <div style={{ background:"#0d1117", border:"1px solid #1e293b", borderRadius:12, padding:32, textAlign:"center", color:"#475569", fontSize:13 }}>No searches yet. Run a search to start tracking.</div>
-                      : (
-                        <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
-                          {[...(activeProj.searches)].reverse().map(s => {
-                            const inc = s.articles.filter(a => a.status === "included").length;
-                            const exc = s.articles.filter(a => a.status === "excluded").length;
-                            return (
-                              <div key={s.id} className="card" style={{ padding:"14px 18px" }}>
-                                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
-                                  <div>
-                                    <div style={{ fontWeight:600, color:"#e2e8f0", marginBottom:4, fontSize:14 }}>"{s.query}"</div>
-                                    <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569" }}>
-                                      {s.timestamp?.substring(0,16)} · {s.filters?.databases?.join(", ")}
-                                    </div>
-                                  </div>
-                                  <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#34d399", background:"#34d39915", padding:"3px 10px", borderRadius:20, flexShrink:0 }}>{s.totalFound}</span>
-                                </div>
-                                <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
-                                  {[
-                                    { n:inc, c:"#34d399", bg:"#34d39915", t:"✓ included" },
-                                    { n:exc, c:"#f87171", bg:"#f4373715", t:"✗ excluded" },
-                                    { n:s.articles.length-inc-exc, c:"#64748b", bg:"#1e293b", t:"? unscreened" },
-                                  ].map(({ n, c, bg, t }) => (
-                                    <span key={t} style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:c, background:bg, padding:"2px 8px", borderRadius:4 }}>{n} {t}</span>
-                                  ))}
-                                  {s.filters?.studyType && s.filters.studyType !== "Any" && (
-                                    <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#94a3b8", background:"#1e293b", padding:"2px 8px", borderRadius:4 }}>{s.filters.studyType}</span>
-                                  )}
-                                </div>
-                                <details>
-                                  <summary style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>
-                                    ▸ View {s.articles.length} articles
-                                  </summary>
-                                  <div style={{ marginTop:10, overflowX:"auto" }}>
-                                    <ArticlesTable
-                                      articles={s.articles.map(a => articles.find(la => la.uid === a.uid) || a)}
-                                      onStatus={handleStatus}
-                                    />
-                                  </div>
-                                </details>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                {/* ── Project switcher bar ── */}
+                <div style={{ marginBottom:20 }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+                    <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase", color:"#475569" }}>Projects</span>
+                    <button
+                      onClick={() => {
+                        const name = window.prompt("New project name:", "Untitled Review");
+                        if (!name?.trim()) return;
+                        const np = { id:genId(), name:name.trim(), created:new Date().toISOString().substring(0,10), searches:[] };
+                        setPrisma(prev => {
+                          const next = { ...prev, projects:[...prev.projects, np] };
+                          savePrisma(next); return next;
+                        });
+                        setViewProjId(np.id);
+                      }}
+                      style={{ ...btnSm, background:"#1e293b", color:"#34d399", border:"1px solid #34d39930", padding:"4px 10px", fontSize:11 }}>
+                      + New Project
+                    </button>
                   </div>
+                  {prisma.projects.length === 0
+                    ? <div style={{ fontFamily:"'DM Mono',monospace", fontSize:12, color:"#475569" }}>No projects yet — run a search to create one, or click + New Project.</div>
+                    : (
+                      <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                        {prisma.projects.map(p => {
+                          const isViewed  = p.id === viewedProjId;
+                          const isActive  = p.id === prisma.activeId;
+                          return (
+                            <div key={p.id} style={{ display:"flex", alignItems:"center", gap:0, borderRadius:8, border:`1px solid ${isViewed ? "#34d399" : "#1e293b"}`, overflow:"hidden", transition:"border-color 0.2s" }}>
+                              <button
+                                onClick={() => setViewProjId(p.id)}
+                                style={{ background: isViewed ? "#34d39915" : "#0d1117", border:"none", padding:"7px 14px", color: isViewed ? "#34d399" : "#64748b", fontFamily:"'DM Mono',monospace", fontSize:12, fontWeight: isViewed ? 700 : 400, cursor:"pointer", display:"flex", alignItems:"center", gap:6 }}>
+                                {isActive && <span style={{ width:6, height:6, borderRadius:"50%", background:"#34d399", flexShrink:0 }} title="Active search project" />}
+                                {p.name}
+                                <span style={{ fontSize:10, opacity:0.5 }}>({p.searches.length})</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  const newName = window.prompt("Rename project:", p.name);
+                                  if (!newName?.trim()) return;
+                                  setPrisma(prev => {
+                                    const next = JSON.parse(JSON.stringify(prev));
+                                    const proj = next.projects.find(x => x.id === p.id);
+                                    if (proj) proj.name = newName.trim();
+                                    savePrisma(next); return next;
+                                  });
+                                }}
+                                title="Rename"
+                                style={{ background: isViewed ? "#34d39915" : "#0d1117", border:"none", borderLeft:`1px solid ${isViewed ? "#34d39930" : "#1e293b"}`, padding:"7px 9px", color:"#475569", cursor:"pointer", fontSize:11 }}>✎</button>
+                              <button
+                                onClick={() => {
+                                  if (!window.confirm(`Delete "${p.name}" and all its searches?`)) return;
+                                  setPrisma(prev => {
+                                    const projects = prev.projects.filter(x => x.id !== p.id);
+                                    const activeId = prev.activeId === p.id ? (projects[0]?.id || null) : prev.activeId;
+                                    const next = { projects, activeId };
+                                    savePrisma(next); return next;
+                                  });
+                                  setViewProjId(v => v === p.id ? null : v);
+                                }}
+                                title="Delete project"
+                                style={{ background: isViewed ? "#34d39915" : "#0d1117", border:"none", borderLeft:`1px solid ${isViewed ? "#34d39930" : "#1e293b"}`, padding:"7px 9px", color:"#475569", cursor:"pointer", fontSize:11 }}>✕</button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                 </div>
+
+                {/* ── Project detail ── */}
+                {!viewedProj
+                  ? <div style={{ background:"#0d1117", border:"1px solid #1e293b", borderRadius:12, padding:40, textAlign:"center", color:"#475569", fontSize:13 }}>Select or create a project above.</div>
+                  : (
+                    <div style={{ display:"grid", gridTemplateColumns:"260px 1fr", gap:24, alignItems:"start" }}>
+
+                      {/* PRISMA flow */}
+                      <div>
+                        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:14 }}>
+                          <h3 style={{ fontSize:14, fontWeight:600, color:"#e2e8f0" }}>PRISMA Flow</h3>
+                          <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569" }}>{viewedProj.created}</span>
+                        </div>
+                        <PRISMADiagram stats={stats} />
+                        {stats && (
+                          <button onClick={() => { copy(prismaReport(viewedProj, stats)); setRptDone(true); setTimeout(() => setRptDone(false), 2000); }}
+                            style={{ marginTop:14, width:"100%", ...btnSm, background: rptDone ? "#34d399" : "#1e293b", color: rptDone ? "#0a0f1a" : "#94a3b8", padding:"10px 14px", border:"1px solid #334155", fontSize:12 }}>
+                            {rptDone ? "Copied!" : "Copy PRISMA Report"}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Search history for this project */}
+                      <div>
+                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14 }}>
+                          <h3 style={{ fontSize:15, fontWeight:600, color:"#e2e8f0" }}>
+                            {viewedProj.name}
+                            <span style={{ marginLeft:8, fontSize:12, fontWeight:400, color:"#475569" }}>— Search History</span>
+                          </h3>
+                          <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>{viewedProj.searches.length} search{viewedProj.searches.length !== 1 ? "es" : ""}</span>
+                        </div>
+                        {!viewedProj.searches.length
+                          ? <div style={{ background:"#0d1117", border:"1px solid #1e293b", borderRadius:12, padding:32, textAlign:"center", color:"#475569", fontSize:13 }}>
+                              No searches in this project yet.
+                              {viewedProj.id !== prisma.activeId && (
+                                <div style={{ marginTop:12 }}>
+                                  <button
+                                    onClick={() => {
+                                      setPrisma(prev => { const next = { ...prev, activeId: viewedProj.id }; savePrisma(next); return next; });
+                                      setProjName(viewedProj.name);
+                                      setTab("search");
+                                    }}
+                                    style={{ ...btnSm, background:"#1e293b", color:"#34d399", border:"1px solid #34d39930", padding:"8px 14px", fontSize:12 }}>
+                                    Switch to this project &amp; search →
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          : (
+                            <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+                              {[...viewedProj.searches].reverse().map(s => {
+                                const inc = s.articles.filter(a => a.status === "included").length;
+                                const exc = s.articles.filter(a => a.status === "excluded").length;
+                                return (
+                                  <div key={s.id} className="card" style={{ padding:"14px 18px" }}>
+                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:8 }}>
+                                      <div>
+                                        <div style={{ fontWeight:600, color:"#e2e8f0", marginBottom:4, fontSize:14 }}>"{s.query}"</div>
+                                        <div style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#475569" }}>
+                                          {s.timestamp?.substring(0,16)} · {s.filters?.databases?.join(", ")}
+                                        </div>
+                                      </div>
+                                      <span style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#34d399", background:"#34d39915", padding:"3px 10px", borderRadius:20, flexShrink:0 }}>{s.totalFound}</span>
+                                    </div>
+                                    <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>
+                                      {[
+                                        { n:inc, c:"#34d399", bg:"#34d39915", t:"✓ included" },
+                                        { n:exc, c:"#f87171", bg:"#f4373715", t:"✗ excluded" },
+                                        { n:s.articles.length-inc-exc, c:"#64748b", bg:"#1e293b", t:"? unscreened" },
+                                      ].map(({ n, c, bg, t }) => (
+                                        <span key={t} style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:c, background:bg, padding:"2px 8px", borderRadius:4 }}>{n} {t}</span>
+                                      ))}
+                                      {s.filters?.studyType && s.filters.studyType !== "Any" && (
+                                        <span style={{ fontFamily:"'DM Mono',monospace", fontSize:10, color:"#94a3b8", background:"#1e293b", padding:"2px 8px", borderRadius:4 }}>{s.filters.studyType}</span>
+                                      )}
+                                    </div>
+                                    <details>
+                                      <summary style={{ fontFamily:"'DM Mono',monospace", fontSize:11, color:"#475569" }}>
+                                        ▸ View {s.articles.length} articles
+                                      </summary>
+                                      <div style={{ marginTop:10, overflowX:"auto" }}>
+                                        <ArticlesTable
+                                          articles={s.articles.map(a => articles.find(la => la.uid === a.uid) || a)}
+                                          onStatus={handleStatus}
+                                        />
+                                      </div>
+                                    </details>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
 
